@@ -352,7 +352,55 @@
       ctx.fillText("GPS NOT CONNECTED", cx, y + h / 2 + 1);
     }
 
+    // ---- Yukon panel: board telemetry the Pimoroni Yukon adds to each line
+    // (batt v/a/t, src, lora, armed, radio_ok, powered). Drawn only when the
+    // telemetry carries "batt", so the plain ESP32/--fake path looks as before.
+    const YUKON_LOW_BATT_V = 6.6;      // 7.2 V NiMH pack: low below about 6.6 V
+    const TELEMETRY_STALE_MS = 1000;
+
+    function drawYukonPanel(ctx, x, y, t, ageMs) {
+      const w = 200, h = 178;
+      glassPanel(ctx, x, y, w, h, 12);
+
+      ctx.textAlign = "left";
+      ctx.textBaseline = "alphabetic";
+      ctx.font = "700 10px -apple-system, sans-serif";
+      ctx.fillStyle = "rgba(234,246,255,0.5)";
+      ctx.fillText("YUKON", x + 18, y + 24);
+      if (ageMs > TELEMETRY_STALE_MS) {
+        ctx.fillStyle = "#ff4d4f";
+        ctx.textAlign = "right";
+        ctx.fillText(`STALE ${(ageMs / 1000).toFixed(0)}s`, x + w - 18, y + 24);
+      }
+
+      const b = t.batt ?? {};
+      const v = b.v ?? 0;
+      const src = (t.src ?? "none").toUpperCase();
+      const rows = [
+        ["Battery", t.powered ? `${v.toFixed(2)} V` : "none",
+          !t.powered ? "#ff4d4f" : v < YUKON_LOW_BATT_V ? "#ffb020" : "#eaf6ff"],
+        ["Current", `${(b.a ?? 0).toFixed(2)} A`, "#eaf6ff"],
+        ["Board", `${(b.t ?? 0).toFixed(1)}°C`, (b.t ?? 0) > 70 ? "#ff4d4f" : "#eaf6ff"],
+        ["Driver", src, src === "NONE" ? "rgba(234,246,255,0.5)" : "#00d4ff"],
+      ];
+      rows.forEach(([label, val, color], i) => {
+        const ry = y + 48 + i * 24;
+        ctx.font = "600 13px -apple-system, sans-serif";
+        ctx.fillStyle = "rgba(234,246,255,0.55)";
+        ctx.textAlign = "left";
+        ctx.fillText(label, x + 18, ry);
+        ctx.font = "700 14px SFMono-Regular, Menlo, Consolas, monospace";
+        ctx.fillStyle = color;
+        ctx.textAlign = "right";
+        ctx.fillText(val, x + w - 18, ry);
+      });
+
+      statusPill(ctx, x + 18, y + h - 34, "LORA", !!t.lora);
+      statusPill(ctx, x + 18 + 74 + 8, y + h - 34, "ARMED", !!t.armed);
+    }
+
     let latestTelemetry = null;
+    let latestTelemetryAt = 0;
 
     function render() {
       const canvas = document.getElementById("hud");
@@ -366,6 +414,9 @@
         drawServoPanel(ctx, margin, canvas.height - margin - 178, t.servo ?? {});
         drawMotorPanel(ctx, canvas.width - margin - 230, canvas.height - margin - 96, t.motor?.l, t.motor?.r);
         drawGpsPill(ctx, canvas.width / 2, canvas.height - margin - 28);
+        if (t.batt) {
+          drawYukonPanel(ctx, margin, 90, t, performance.now() - latestTelemetryAt);
+        }
       }
       requestAnimationFrame(render);
     }
@@ -380,6 +431,7 @@
       ws.onerror = () => { setStatus("control error", "error"); };
       ws.onmessage = (event) => {
         latestTelemetry = JSON.parse(event.data);
+        latestTelemetryAt = performance.now();
       };
     }
 
